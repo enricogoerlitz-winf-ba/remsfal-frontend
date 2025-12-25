@@ -28,8 +28,15 @@ RUN apt-get update && apt-get upgrade -y \
     vim  \
     && rm -rf /var/lib/apt/lists/*
 
-# copy config as root
-COPY docker/nginx /etc/nginx
+# copy nginx base config as root
+COPY docker/nginx/nginx.conf /etc/nginx/nginx.conf
+
+# Remove default nginx config and make conf.d writable for nginx user
+RUN rm -f /etc/nginx/conf.d/default.conf && \
+    chmod 777 /etc/nginx/conf.d
+
+# copy nginx template (will be processed by nginx with envsubst on startup)
+COPY docker/nginx/templates /etc/nginx/templates
 
 USER nginx
 COPY dist /usr/share/nginx/html

@@ -66,10 +66,11 @@ log_error() {
 if [ $# -lt 3 ]; then
     log_error "Missing required parameters"
     echo ""
-    echo "Usage: $0 <ACR_NAME> <ACR_USERNAME> <ACR_PASSWORD> [IMAGE_TAG]"
+    echo "Usage: $0 <ACR_NAME> <ACR_USERNAME> <ACR_PASSWORD> [IMAGE_TAG] [CONTAINER_APP_NAME] [RESOURCE_GROUP]"
     echo ""
     echo "Example:"
-    echo "  $0 rmsfldevweuacr rmsfldevweuacr \"YOUR_PASSWORD_HERE\" v1.0.0"
+    echo "  $0 rmsfldevweuacr rmsfldevweuacr \"YOUR_PASSWORD_HERE\" latest"
+    echo "  $0 rmsfldevweuacr rmsfldevweuacr \"YOUR_PASSWORD_HERE\" latest rmsfl-dev-weu-ca-frontend rmsfl-dev-weu-rg"
     echo ""
     exit 1
 fi
@@ -78,6 +79,8 @@ ACR_NAME="$1"
 ACR_USERNAME="$2"
 ACR_PASSWORD="$3"
 IMAGE_TAG="${4:-latest}"
+CONTAINER_APP_NAME="${5:-}"
+RESOURCE_GROUP="${6:-}"
 
 # Configuration
 ACR_LOGIN_SERVER="${ACR_NAME}.azurecr.io"
@@ -147,15 +150,8 @@ fi
 log_success "Application built successfully"
 echo ""
 
-# Step 6: Build Docker image
-log_info "Step 6/7: Building Docker image for linux/amd64 platform..."
-log_warning "Building for linux/amd64 (required for Azure Container Apps)"
-docker build --platform linux/amd64 -f "${DOCKERFILE_PATH}" -t "${FULL_IMAGE_NAME}" .
-log_success "Docker image built: ${FULL_IMAGE_NAME}"
-echo ""
-
-# Step 7: Login to ACR and push image
-log_info "Step 7/7: Logging in to Azure Container Registry..."
+# Step 6: Login to ACR
+log_info "Step 6/7: Logging in to Azure Container Registry..."
 
 echo "${ACR_PASSWORD}" | docker login "${ACR_LOGIN_SERVER}" \
     --username "${ACR_USERNAME}" \
@@ -169,16 +165,44 @@ fi
 log_success "Successfully logged in to ACR"
 echo ""
 
-log_info "Pushing Docker image to ACR..."
-docker push "${FULL_IMAGE_NAME}"
+log_info "Step 7/7: Building and pushing Docker image to ACR..."
+log_warning "Building for linux/amd64 platform (required for Azure Container Apps)"
+
+docker buildx build \
+    --platform linux/amd64 \
+    --push \
+    -f "${DOCKERFILE_PATH}" \
+    -t "${FULL_IMAGE_NAME}" \
+    .
 
 if [ $? -ne 0 ]; then
-    log_error "Failed to push Docker image to ACR"
+    log_error "Failed to build and push Docker image to ACR"
     exit 1
 fi
 
-log_success "Docker image pushed successfully!"
+log_success "Docker image built and pushed successfully!"
 echo ""
+
+# Step 8: Update Container App (optional)
+if [ -n "${CONTAINER_APP_NAME}" ] && [ -n "${RESOURCE_GROUP}" ]; then
+    log_info "Step 8/8: Updating Azure Container App..."
+    log_info "Container App: ${CONTAINER_APP_NAME}"
+    log_info "Resource Group: ${RESOURCE_GROUP}"
+    
+    az containerapp update \
+        --name "${CONTAINER_APP_NAME}" \
+        --resource-group "${RESOURCE_GROUP}" \
+        --image "${FULL_IMAGE_NAME}" \
+        --output none
+    
+    if [ $? -ne 0 ]; then
+        log_error "Failed to update Container App"
+        exit 1
+    fi
+    
+    log_success "Container App updated successfully!"
+    echo ""
+fi
 
 # Summary
 echo "======================================================================"
@@ -191,5 +215,11 @@ echo "  Image:    ${IMAGE_NAME}"
 echo "  Tag:      ${IMAGE_TAG}"
 echo "  Full:     ${FULL_IMAGE_NAME}"
 echo ""
-echo "You can now deploy this image to your Azure services."
+if [ -n "${CONTAINER_APP_NAME}" ] && [ -n "${RESOURCE_GROUP}" ]; then
+    echo "Container App: ${CONTAINER_APP_NAME}"
+    echo "Resource Group: ${RESOURCE_GROUP}"
+    echo "A new revision has been created and deployed."
+else
+    echo "You can now deploy this image to your Azure services."
+fi
 echo "======================================================================"
