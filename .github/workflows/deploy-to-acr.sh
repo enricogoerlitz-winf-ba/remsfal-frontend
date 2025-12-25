@@ -9,11 +9,11 @@
 #
 # USAGE:
 #   chmod +x .github/workflows/deploy-to-acr.sh
-#   ./deploy-to-acr.sh <ACR_NAME> <ACR_USERNAME> <ACR_PASSWORD> [IMAGE_TAG]
+#   ./.github/workflows/deploy-to-acr.sh <ACR_NAME> <ACR_USERNAME> <ACR_PASSWORD> [IMAGE_TAG]
 #
 # EXAMPLE DEPLOYMENT:
-#   ./deploy-to-acr.sh rmsfldevweuacr rmsfldevweuacr "YOUR_PASSWORD_HERE" v1.0.0
-#   ./deploy-to-acr.sh rmsfldevweuacr rmsfldevweuacr "YOUR_PASSWORD_HERE" latest
+#   ./.github/workflows/deploy-to-acr.sh rmsfldevweuacr rmsfldevweuacr "YOUR_PASSWORD_HERE" v1.0.0
+#   ./.github/workflows/deploy-to-acr.sh rmsfldevweuacr rmsfldevweuacr "YOUR_PASSWORD_HERE" latest
 #
 # EXAMPLE: PULL AND RUN LOCALLY
 #   # 1. Login to ACR
