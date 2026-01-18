@@ -5,19 +5,26 @@
 ###############################################################################
 #
 # This script builds the Vue.js frontend, runs tests, creates a Docker image,
-# and pushes it to Azure Container Registry (ACR).
+# and pushes it to Azure Container Registry (ACR) using ACR Build Tasks.
+#
+# NOTE: Uses 'az acr build' to build on Azure's amd64 infrastructure,
+#       avoiding emulation issues on Apple Silicon Macs.
 #
 # USAGE:
 #   chmod +x .github/workflows/deploy-to-acr.sh
-#   ./.github/workflows/deploy-to-acr.sh <ACR_NAME> <ACR_USERNAME> <ACR_PASSWORD> [IMAGE_TAG]
+#   ./.github/workflows/deploy-to-acr.sh <ACR_NAME> [IMAGE_TAG]
+#
+# PREREQUISITES:
+#   - Azure CLI installed and logged in (az login)
+#   - Node.js and npm installed
 #
 # EXAMPLE DEPLOYMENT:
-#   ./.github/workflows/deploy-to-acr.sh rmsfldevweuacr rmsfldevweuacr "YOUR_PASSWORD_HERE" v1.0.0
-#   ./.github/workflows/deploy-to-acr.sh rmsfldevweuacr rmsfldevweuacr "YOUR_PASSWORD_HERE" latest
+#   ./.github/workflows/deploy-to-acr.sh rmsfldevweuacr v1.0.0
+#   ./.github/workflows/deploy-to-acr.sh rmsfldevweuacr latest
 #
 # EXAMPLE: PULL AND RUN LOCALLY
 #   # 1. Login to ACR
-#   docker login rmsfldevweuacr.azurecr.io -u rmsfldevweuacr -p "YOUR_PASSWORD_HERE"
+#   az acr login --name rmsfldevweuacr
 #
 #   # 2. Pull the image
 #   docker pull rmsfldevweuacr.azurecr.io/remsfal-frontend:latest
@@ -29,8 +36,6 @@
 #
 # PARAMETERS:
 #   ACR_NAME      - Name of the Azure Container Registry (e.g., rmsfldevweuacr)
-#   ACR_USERNAME  - ACR username (typically same as ACR_NAME)
-#   ACR_PASSWORD  - ACR password or access token
 #   IMAGE_TAG     - (Optional) Docker image tag (default: latest)
 #
 ###############################################################################
@@ -63,24 +68,26 @@ log_error() {
 }
 
 # Validate input parameters
-if [ $# -lt 3 ]; then
+if [ $# -lt 1 ]; then
     log_error "Missing required parameters"
     echo ""
-    echo "Usage: $0 <ACR_NAME> <ACR_USERNAME> <ACR_PASSWORD> [IMAGE_TAG] [CONTAINER_APP_NAME] [RESOURCE_GROUP]"
+    echo "Usage: $0 <ACR_NAME> [IMAGE_TAG] [CONTAINER_APP_NAME] [RESOURCE_GROUP]"
+    echo ""
+    echo "Prerequisites:"
+    echo "  - Azure CLI installed and logged in (az login)"
+    echo "  - Node.js and npm installed"
     echo ""
     echo "Example:"
-    echo "  $0 rmsfldevweuacr rmsfldevweuacr \"YOUR_PASSWORD_HERE\" latest"
-    echo "  $0 rmsfldevweuacr rmsfldevweuacr \"YOUR_PASSWORD_HERE\" latest rmsfl-dev-weu-ca-frontend rmsfl-dev-weu-rg"
+    echo "  $0 rmsfldevweuacr latest"
+    echo "  $0 rmsfldevweuacr latest rmsfl-dev-weu-ca-frontend rmsfl-dev-weu-rg"
     echo ""
     exit 1
 fi
 
 ACR_NAME="$1"
-ACR_USERNAME="$2"
-ACR_PASSWORD="$3"
-IMAGE_TAG="${4:-latest}"
-CONTAINER_APP_NAME="${5:-}"
-RESOURCE_GROUP="${6:-}"
+IMAGE_TAG="${2:-latest}"
+CONTAINER_APP_NAME="${3:-}"
+RESOURCE_GROUP="${4:-}"
 
 # Configuration
 ACR_LOGIN_SERVER="${ACR_NAME}.azurecr.io"
@@ -106,8 +113,10 @@ if ! command -v npm &> /dev/null; then
     exit 1
 fi
 
-if ! command -v docker &> /dev/null; then
-    log_error "Docker is not installed. Please install Docker first."
+if ! command -v az &> /dev/null; then
+    log_error "Azure CLI is not installed. Please install it first:"
+    log_info "  brew install azure-cli  (macOS)"
+    log_info "  curl -sL https://aka.ms/InstallAzureCLIDeb | sudo bash  (Linux)"
     exit 1
 fi
 
@@ -150,42 +159,26 @@ fi
 log_success "Application built successfully"
 echo ""
 
-# Step 6: Login to ACR
-log_info "Step 6/7: Logging in to Azure Container Registry..."
-
-echo "${ACR_PASSWORD}" | docker login "${ACR_LOGIN_SERVER}" \
-    --username "${ACR_USERNAME}" \
-    --password-stdin
-
-if [ $? -ne 0 ]; then
-    log_error "Failed to login to ACR"
-    exit 1
-fi
-
-log_success "Successfully logged in to ACR"
+# Step 6: Build and Push Docker image using ACR Build Tasks
+log_info "Step 6/7: Building Docker image on Azure (ACR Build Tasks)..."
+log_info "Building on Azure's amd64 infrastructure (avoids local emulation issues)"
+log_info "Target image: ${FULL_IMAGE_NAME}"
 echo ""
 
-log_info "Step 7/7: Building and pushing Docker image to ACR..."
-log_warning "Building for linux/amd64 platform (required for Azure Container Apps)"
-
-docker buildx build \
+az acr build \
+    --registry "${ACR_NAME}" \
+    --image "${IMAGE_NAME}:${IMAGE_TAG}" \
+    --file "${DOCKERFILE_PATH}" \
     --platform linux/amd64 \
-    --push \
-    -f "${DOCKERFILE_PATH}" \
-    -t "${FULL_IMAGE_NAME}" \
-    .
-
-if [ $? -ne 0 ]; then
-    log_error "Failed to build and push Docker image to ACR"
-    exit 1
-fi
+    . \
+    || { log_error "ACR Build failed"; exit 1; }
 
 log_success "Docker image built and pushed successfully!"
 echo ""
 
-# Step 8: Update Container App (optional)
+# Step 7: Update Container App (optional)
 if [ -n "${CONTAINER_APP_NAME}" ] && [ -n "${RESOURCE_GROUP}" ]; then
-    log_info "Step 8/8: Updating Azure Container App..."
+    log_info "Step 7/7: Updating Azure Container App..."
     log_info "Container App: ${CONTAINER_APP_NAME}"
     log_info "Resource Group: ${RESOURCE_GROUP}"
     
